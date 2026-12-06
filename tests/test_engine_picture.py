@@ -16,6 +16,17 @@ def _graph(cmd):
     return cmd[cmd.index("-filter_complex") + 1]
 
 
+def test_each_camera_has_a_small_queue_in_the_picture_and_the_music_a_bigger_one():
+    """The picture goes at its latest camera's pace, so the other cameras' queues stay full: a 64-frame queue had them
+    shown about 4 s behind, holding about 88 MB of raw frames each (1.76 GB for six on CT 201)."""
+    srcs = [live_stream.Source(i, f"P{i}", ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-video_size", "1280x720",
+                                             "-framerate", "15", "-i", f"/p/camera-{i}.yuv"]) for i in range(6)]
+    cmd = live_stream.command("ffmpeg", srcs, "u", live_stream.Look(music=True))
+    queue = {cmd[i + 2:][cmd[i + 2:].index("-i") + 1]: cmd[i + 1] for i, a in enumerate(cmd) if a == "-thread_queue_size"}
+    assert {queue[f"/p/camera-{i}.yuv"] for i in range(6)} == {"4"}  # (under 0.3 s and ~5.5 MB a camera)
+    assert queue["pipe:0"] == "64"  # (the music's sound, fed as it plays)
+
+
 def test_taking_turns_enlarges_only_the_camera_on_screen():
     srcs = [live_stream.Source(i, f"P{i}", ["-i", f"http://cam{i}"]) for i in range(3)]
     assert live_stream.windows(3, 30, 20) == (90, [(30, 50), (50, 70), (70, 90)])
