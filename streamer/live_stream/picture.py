@@ -20,6 +20,12 @@ from .sources import Source
 from .words import camera_words, filter_path, full_words, placed_words
 
 TURNS_FOR = 24 * 3600  # the timetable of turns covers a day; ffmpeg then ends and is started again at once
+# Frames ffmpeg holds for each camera's pipe (pump.py) before it stops reading it. The picture goes at the pace of its
+# latest camera, so every other camera's queue stays full: that camera shown this many frames behind, and as many raw
+# frames (1.38 MB at 720p) held for it. Small: under 0.3 s behind and about 5.5 MB a camera; a camera's pump simply
+# waits while its queue is full. (64 was about 4 s behind and about 88 MB a camera: 1.76 GB for six on CT 201.)
+CAMERA_QUEUE = 4
+MUSIC_QUEUE = 64
 SENDER_IO_TIMEOUT = 20  # seconds the sender waits on a connection to YouTube that has stopped taking the video
 
 
@@ -122,9 +128,9 @@ def command(ffmpeg: str, srcs: list[Source], url: str, look: Look | None = None)
 
     args = [ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostdin"]
     for s in srcs:
-        args += ["-thread_queue_size", "64", *s.input_args]
+        args += ["-thread_queue_size", str(CAMERA_QUEUE), *s.input_args]
     if look.music:  # fed as it plays: the music, or silence
-        args += ["-thread_queue_size", "64", *music.INPUT, "-i", "pipe:0"]
+        args += ["-thread_queue_size", str(MUSIC_QUEUE), *music.INPUT, "-i", "pipe:0"]
     else:
         args += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
     inputs = [n + 1]  # the next input's number: each picture shown is an input of its own, read once a second
