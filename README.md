@@ -208,7 +208,7 @@ version, held with `apt-mark hold`), and the container is given the card and the
 (`libnvidia-ptxjitcompiler.so.1` is what lets the cameras be fitted on the card; without it they're read on the
 processor, and the page says so.) `FARMHAND_STREAM_ENCODER` (`auto`, `nvenc` or `cpu`) says where the stream is
 compressed and `FARMHAND_STREAM_CAMERAS` (`auto` or `cpu`) where the cameras are unpacked; `auto` (the default) tries
-the card. The card is shared with anything else given it (another plugin, a test box, an AI model), so it isn't
+the card. On the processor too the cameras reach the picture as raw frames, never made into JPEGs and unpacked again. The card is shared with anything else given it (another plugin, a test box, an AI model), so it isn't
 trusted from Go live on: whenever the picture fails, the card is tried again. One that won't open another session (or
 is gone) leaves the stream to be compressed on the processor from the next picture on, and the page and Farmhand's
 Stream control say so; once it takes it again, the next picture is back on the card. A camera that left the card tries

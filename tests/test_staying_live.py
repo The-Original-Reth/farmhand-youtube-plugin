@@ -172,6 +172,8 @@ def test_a_save_while_the_sender_connects_again_is_a_hand_over(api, ffmpeg, farm
     grid(api, [{"camera": "1:Bed"}, None])
     assert api.post("/api/stream/start").status_code == 200
     assert wait_until(lambda: len(ffmpeg.sender_procs) == 1 and len(ffmpeg.commands) == 1)
+    # (the picture in place: taking its place clears what the page says, which would hide the drop below)
+    assert wait_until(lambda: stream._proc is not None)
     gen, buffer = stream._generation, stream._buffer
     ffmpeg.sender_procs[0].terminate()  # the connection to YouTube dropped: connected again in RETRY_SECONDS
     assert wait_until(lambda: "dropped" in (stream.status()["error"] or ""))
