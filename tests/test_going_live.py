@@ -27,7 +27,7 @@ def test_going_live_reads_every_camera_through_its_own_feeder(api, ffmpeg, farmh
     assert wait_until(lambda: len(ffmpeg.commands) == 1 and len(ffmpeg.feeders) == 2)
     picture = ffmpeg.commands[0]
     assert "http://10.0.6.21/webcam/?action=stream" not in picture  # the picture never connects to a camera
-    assert picture.count("image2pipe") == 2 and ffmpeg.senders[0][-1] == f"rtmps://a.rtmps.youtube.com/live2/{KEY}"
+    assert picture.count("rawvideo") == 2 and "image2pipe" not in picture and ffmpeg.senders[0][-1] == f"rtmps://a.rtmps.youtube.com/live2/{KEY}"
     assert wait_until(lambda: [x["state"] for x in api.get("/api/stream").json()["status"]["camera_states"]] == ["live", "live"])
     assert store.store().get(runner.LIVE_KEY) == "1"
 
@@ -45,15 +45,17 @@ def test_going_live_with_a_camera_off_works_and_its_square_comes_back(api, ffmpe
     monkeypatch.setattr(feeders, "DOWN_AFTER", 0.3)
     monkeypatch.setattr(feeders, "RETRY_FIRST", 0.1)
     monkeypatch.setattr(feeders, "RETRY_MOST", 0.2)
+    monkeypatch.setattr(feeders, "SHAPE_WAIT", 0.3)  # (not waited for long: it's off)
     bed = "http://10.0.6.21/webcam/?action=stream"
     ffmpeg.down.add(bed)
+    ffmpeg.shapes[bed] = (960, 720)  # (back at the shape Mainsail gives it: 4:3, its pipe's, so nothing to hand over for)
     grid(api, [{"camera": "1:Bed"}, {"camera": "2:Camera"}])
     assert api.post("/api/stream/start").status_code == 200
 
     def states():
         return {x["key"]: x["state"] for x in api.get("/api/stream").json()["status"]["camera_states"]}
 
-    assert wait_until(lambda: states() == {"1:Bed": "down", "2:Camera": "live"})
+    assert wait_until(lambda: states() == {"1:Bed": "down", "2:Camera": "live"} and len(ffmpeg.commands) == 1)
     assert len(ffmpeg.commands) == 1  # the picture isn't started again for it
     ffmpeg.down.discard(bed)
     assert wait_until(lambda: states() == {"1:Bed": "live", "2:Camera": "live"})

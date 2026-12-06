@@ -1,5 +1,5 @@
 """
-Raw frames, as a camera's feeder hands them over when the cameras are unpacked on an NVIDIA card (camera_decoding.py):
+Raw frames, as a camera's feeder hands them over (unpacked on an NVIDIA card or the processor, camera_decoding.py):
 planar 4:2:0 (ffmpeg's yuv420p) at video levels (16-235), a whole frame width x height x 1.5 bytes, the picture
 ffmpeg reading them with input_args(). Pillow makes the "Camera down" squares in it, and turns a frame back into a JPEG
 for the page's preview.

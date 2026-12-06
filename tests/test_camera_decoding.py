@@ -1,7 +1,7 @@
 """
 The cameras unpacked on an NVIDIA card (camera_decoding.py): tried once, each camera's feeder then unpacking and
-fitting it on the card and handing raw frames to the picture (no JPEGs either side); the processor as before when the
-card doesn't work, saying why; and one camera the card can't unpack read on the processor on its own.
+fitting it on the card and handing raw frames to the picture (no JPEGs either side); the processor, still raw frames,
+when the card doesn't work, saying why; and one camera the card can't unpack read on the processor on its own.
 """
 from __future__ import annotations
 
@@ -109,7 +109,7 @@ def test_a_camera_that_comes_up_at_another_shape_than_guessed_has_the_picture_ha
     api.post("/api/stream/stop")
 
 
-def test_without_a_card_that_works_the_cameras_are_read_on_the_processor_as_before_and_the_page_says_why(api, ffmpeg, farmhand, monkeypatch):
+def test_without_a_card_that_works_the_cameras_are_read_on_the_processor_and_the_page_says_why(api, ffmpeg, farmhand, monkeypatch):
     monkeypatch.delenv(camera_decoding.CAMERAS_SETTING, raising=False)
     camera_decoding._found.clear()
     said = "[Parsed_scale_cuda_0] cu->cuModuleLoadData failed -> CUDA_ERROR_JIT_COMPILER_NOT_FOUND: PTX JIT compiler library not found"
@@ -118,9 +118,11 @@ def test_without_a_card_that_works_the_cameras_are_read_on_the_processor_as_befo
         grid(api, [{"camera": "1:Bed"}, {"camera": "2:Camera"}])
         assert api.post("/api/stream/start").status_code == 200
         assert wait_until(lambda: len(ffmpeg.commands) == 1 and len(ffmpeg.feeders) == 2)
-        assert not any("-hwaccel" in f for f in ffmpeg.feeders) and ffmpeg.commands[0].count("image2pipe") == 2
+        assert not any("-hwaccel" in f for f in ffmpeg.feeders) and all("yuv4mpegpipe" in f for f in ffmpeg.feeders)
+        assert "image2pipe" not in ffmpeg.commands[0] and ffmpeg.commands[0].count("rawvideo") == 2  # (raw all the same)
         status = api.get("/api/stream").json()["status"]
         assert status["camera_decoding"] == "cpu" and "libnvidia-ptxjitcompiler.so.1" in status["camera_decoding_note"]
+        assert wait_until(lambda: [x.get("decoding") for x in api.get("/api/stream").json()["status"]["camera_states"]] == ["cpu", "cpu"])
     finally:
         camera_decoding._found.clear()
 
@@ -153,9 +155,9 @@ def test_a_camera_the_card_cannot_unpack_is_read_on_the_processor_the_others_sta
         g.stop()
 
 
-def test_a_raw_cameras_down_square_is_a_raw_frame_of_its_pipes_size(card, tmp_path, monkeypatch):
+def test_a_cameras_down_square_is_a_raw_frame_of_its_pipes_size(card, tmp_path, monkeypatch):
     f = feeders.Feeder("ffmpeg", "1:Bed", [], [], (1280, 720), card, aspect="4:3", decoding="gpu")  # no address: down
-    downs = down_square.DownFrames("#112233", "/no/font.ttf", "#FFFFFF", "VT 1190", raw=True)
+    downs = down_square.DownFrames("#112233", "/no/font.ttf", "#FFFFFF", "VT 1190")
     pump = pumps.Pump([(f, downs)], ["/p"])
     frame, _ = pump.frame_for(f, downs, None, pump.sizes[0])
     assert f.box == (960, 720) and len(frame) == raw_frames.frame_bytes((960, 720)) == 960 * 720 * 3 // 2
