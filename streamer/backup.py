@@ -109,7 +109,7 @@ def push(db: Store | None = None, force: bool = False) -> str:
         if e.kind == "forbidden":
             return _failed("Farmhand isn't keeping a copy of these settings: this plugin wasn't granted stream:backup. "
                            "Add it on Farmhand's Plugins page (Allow).", SLOW)
-        if e.code == 404:
+        if e.status == 404:
             return _failed("This Farmhand doesn't keep copies of plugins' settings yet: update Farmhand.", SLOW)
         if e.kind in ("down", "busy"):
             return _failed(f"Couldn't give Farmhand a copy of these settings: {e.message}")
@@ -135,7 +135,7 @@ def restore(db: Store | None = None) -> dict:
     try:
         got = farm.client(timeout=15).backup()
     except FarmhandError as e:
-        if e.code == 404:
+        if e.status == 404:
             raise RestoreError(404, "Farmhand has no copy of this plugin's settings yet. It keeps one once the plugin "
                                     "has run for a minute with the stream:backup permission.") from None
         if e.kind == "forbidden":

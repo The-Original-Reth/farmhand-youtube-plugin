@@ -85,10 +85,12 @@ class PicturesMixin:
         if handover and old is not None and old.poll() is None:
             procs.nice(proc, WARMING_NICE)
             with self._lock:
-                if not self._current(gen, picture):
-                    procs.end(proc)
-                    return None
-                self._warming = proc
+                dropped = not self._current(gen, picture)
+                if not dropped:
+                    self._warming = proc
+            if dropped:
+                procs.end(proc)  # (ended outside the lock: it may take a few seconds, and the page waits on the lock)
+                return None
             took = relay.switch_to(proc, HANDOVER_WAIT)
             with self._lock:
                 if self._warming is proc:
@@ -100,15 +102,17 @@ class PicturesMixin:
         else:
             relay.start(proc)
         with self._lock:
-            if not self._current(gen, picture):
-                procs.end(proc)
-                return None
-            old, self._proc = self._proc, proc
-            if folder:
-                self._dir = folder
-            self._run_started = time.monotonic()
-            self._error = None
-            self._changing = False
+            dropped = not self._current(gen, picture)
+            if not dropped:
+                old, self._proc = self._proc, proc
+                if folder:
+                    self._dir = folder
+                self._run_started = time.monotonic()
+                self._error = None
+                self._changing = False
+        if dropped:
+            procs.end(proc)
+            return None
         if old is not None and old is not proc:
             procs.end(old)  # the one it took over from
         return proc

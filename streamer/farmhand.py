@@ -28,14 +28,14 @@ class FarmhandError(Exception):
     Farmhand couldn't be asked, or said no. `message` is for the operator; `kind` is for the code:
     "setup" (an environment variable is missing), "refused" (401), "forbidden" (403), "busy" (429),
     "down" (no answer), "gone" (410: handed over already) or "error" (anything else). `retry_after` is how many seconds to wait, when Farmhand said.
-    `short` is the same in fewer words (for /health, which Farmhand's Plugins page shows in a line or two). `code`: the
-    HTTP status Farmhand answered (None when it didn't answer).
+    `short` is the same in fewer words (for /health, which Farmhand's Plugins page shows in a line or two). `status`:
+    the HTTP status Farmhand answered (None when it didn't answer).
     """
 
     def __init__(self, message: str, kind: str, retry_after: float | None = None, short: str | None = None,
-                 code: int | None = None):
+                 status: int | None = None):
         super().__init__(message)
-        self.message, self.kind, self.retry_after, self.code = message, kind, retry_after, code
+        self.message, self.kind, self.retry_after, self.status = message, kind, retry_after, status
         self.short = short or message
 
 
@@ -103,7 +103,7 @@ class Farmhand:
 
     def backup(self) -> dict:
         """GET /backup (stream:backup): the copy of this plugin's settings Farmhand keeps, {format, saved_at, settings};
-        404 (FarmhandError "error", code 404) while it keeps none."""
+        404 (FarmhandError "error", status 404) while it keeps none."""
         return self.get("/backup")
 
     def save_backup(self, backup: dict) -> dict:
@@ -179,7 +179,7 @@ class Farmhand:
 def _refusal(e: urllib.error.HTTPError) -> FarmhandError:
     """Farmhand's "no" (401, 403, 429...), in words for the operator."""
     error = _refused(e)
-    error.code = e.code
+    error.status = e.code
     return error
 
 
