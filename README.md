@@ -297,3 +297,25 @@ cd page && npm run dev                                       # the page on :3638
 
 Much of the code began as Farmhand's own Stream page, copied (the first commit here copies it unchanged). It was then
 developed in Farmhand's repository under `plugins/stream` (its history came along), and lives here from now on.
+
+### Its twin, the Twitch plugin
+
+The Twitch plugin (farmhand-twitch-plugin) is the same code with a different destination: most files differ only in
+the word "YouTube" or "Twitch". A fix to the shared engine (live_stream/, clips, mounts, backup, the page's stream
+components) belongs in both; compare the file side by side first, with the names swapped.
+
+These differences are on purpose, and stay:
+
+- What's only here: signing in to YouTube and the broadcast it makes (youtube_live.py, live_stream/broadcast.py), the video's own YouTube settings, and bringing Farmhand's old Stream page set-up over (migrate.py).
+- Where the stream goes, and its sizes (live_stream/constants.py): YouTube Live with 720p, 1080p and 2K; Twitch's
+  global ingest with 720p and 1080p.
+- When a sender ffmpeg can't be started at all, the YouTube plugin stops the stream, as if Stop were pressed, rather
+  than leave a YouTube broadcast with nothing going to it. The Twitch plugin says so and tries again every few seconds.
+- Following Farmhand's Stream control (stream_control.py, choices.py, runner.py): the YouTube plugin downloads
+  Stream control's files and sends its design together with the YouTube title, description and broadcast; the Twitch
+  plugin follows it with its own `follower`, and its title goes to Twitch through twitch_title.py. Going live and
+  Stop are kept in order by different code in each (runner.py).
+- A stalled connection to the platform is caught by different code: `Buffer.sender_stuck` and `_restart_sender` in
+  the YouTube plugin, `Buffer.stuck` and `_check_sender` in the Twitch plugin. Both give up after 30 s.
+- The stream folder's default name is "stream" in the YouTube plugin and "Twitch stream" in the Twitch plugin, so
+  the two never share pictures or music unless the operator chooses to.

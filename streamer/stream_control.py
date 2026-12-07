@@ -133,7 +133,7 @@ def ask() -> bool:
     try:
         answer = farm.client(ASK_TIMEOUT).stream_design()
     except FarmhandError as e:
-        if e.kind == "forbidden" or e.code == 404:  # not granted, or a Farmhand from before Stream control: our own
+        if e.kind == "forbidden" or e.status == 404:  # not granted, or a Farmhand from before Stream control: our own
             return _switched_off(NOT_GRANTED if e.kind == "forbidden" else None)
         _set(asking=f"Couldn't ask Farmhand for Stream control's design ({e.message}); sending what was sent before.")
         _done_asking()
