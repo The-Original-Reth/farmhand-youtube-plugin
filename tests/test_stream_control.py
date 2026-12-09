@@ -223,6 +223,31 @@ def test_tracks_from_the_plugins_own_folder_are_copied_from_there_never_fetched_
     assert downloads(farmhand) == ["/plugin-api/v1/stream/music/ours.mp3"]
 
 
+def test_a_stream_folder_that_couldnt_be_read_is_read_again_by_itself(plugin, monkeypatch):
+    """Started while the NAS was away, the stream folder was read as empty (with why). That isn't kept: after
+    FAILED_FOR it's read again, so the music and pictures come back without a Scan (and at once with one)."""
+    now = [1000.0]
+    monkeypatch.setattr(stream_media, "_clock", lambda: now[0])
+    media = Path(plugin_media())
+    away = media.with_name("media-away")
+    media.rename(away)
+    first = stream_media.media(plugin)
+    assert first["error"] and first["music"] == []
+
+    away.rename(media)
+    (media / "music").mkdir(parents=True, exist_ok=True)
+    (media / "music" / "beat.mp3").write_bytes(b"ID3")
+    assert stream_media.media(plugin)["music"] == []  # (not read on every look)
+    now[0] += stream_media.FAILED_FOR + 1
+    again = stream_media.media(plugin)
+    assert again["error"] is None and again["music"] == ["beat.mp3"]
+
+    (media / "music" / "drums.mp3").write_bytes(b"ID3")
+    now[0] += stream_media.FAILED_FOR + 1
+    assert stream_media.media(plugin)["music"] == ["beat.mp3"]  # a folder read well is kept until Scan
+    assert stream_media.media(plugin, scan=True)["music"] == ["beat.mp3", "drums.mp3"]
+
+
 def plugin_media() -> str:
     from streamer import config
 
