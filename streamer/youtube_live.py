@@ -407,9 +407,15 @@ def end_broadcast(creds: dict, broadcast_id: str) -> None:
             pass
 
 
+def delete_broadcast(creds: dict, broadcast_id: str) -> None:
+    """Delete a broadcast that never went live. Never ends one that is live: YouTube refuses to delete it."""
+    _api("DELETE", "/liveBroadcasts", _access_token(creds), {"id": broadcast_id})
+
+
 def go_live(creds: dict, broadcast_id: str) -> None:
     """Start a broadcast waiting "ready" while its stream already gets the video (its auto-start only starts it as the
-    video arrives). Its monitor stream is off, so it goes straight to live, with no testing first."""
+    video arrives; YouTube refuses this for one made with auto-start: "Invalid transition"). Its monitor stream is off,
+    so it goes straight to live, with no testing first."""
     token = _access_token(creds)
     _api("POST", "/liveBroadcasts/transition", token, {"broadcastStatus": "live", "id": broadcast_id, "part": "status"})
 
