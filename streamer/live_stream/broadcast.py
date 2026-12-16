@@ -19,7 +19,7 @@ YOUTUBE_EVERY = 120  # seconds between asking YouTube about the broadcast (its h
 YOUTUBE_FIRST = 20  # seconds after the delay has passed (the video reaching YouTube) before asking it the first time
 YOUTUBE_SOON = 30  # seconds between asking while the broadcast isn't live yet (just made again, or waiting "ready")
 NO_DATA_FOR = 90  # seconds YouTube may say it gets no video from Farmhand before the connection to it is started again
-START_TRIES = 4  # times a broadcast waiting "ready" with the video arriving is started by Farmhand (then left to Studio)
+START_TRIES = 4  # times a broadcast waiting "ready" with the video arriving is started by Farmhand (then it's replaced)
 ENDED = ("complete", "revoked", "gone")  # a broadcast YouTube has ended (auto-stop after a long drop, or ended in Studio)
 WAITING = ("created", "ready")  # a broadcast made but not live yet
 NOTHING_YET = {"state": None, "health": None, "stream_status": None, "issues": [], "viewers": None}
@@ -94,6 +94,7 @@ class Broadcast:
         self.creds, self.stream_id = creds, stream_id
         self._made = made  # {id, watch_url, studio_url}
         self._health: dict | None = None
+        self.auto_start = True  # it was made to start by itself when the video arrives; YouTube refuses to have it started
         self.ended = False  # Stop: nothing more is asked of YouTube, and none is made again
         self.carried_on = False  # it was already live on the stream (after the plugin's own restart), not made now
 
@@ -150,7 +151,9 @@ class Broadcast:
 
         A broadcast that isn't live yet (just made again, or left "ready") is asked about every YOUTUBE_SOON seconds:
         while YouTube gets the video it's started (its auto-start only starts it when the video arrives, and the video
-        was arriving already); while YouTube says it gets no video for NO_DATA_FOR seconds, live or not,
+        was arriving already). One made with auto-start that still waits after START_TRIES is replaced by one without
+        it, as YouTube refuses to start it and won't have its auto-start turned off while the video arrives; one without
+        it is asked to start for as long as it waits. While YouTube says it gets no video for NO_DATA_FOR seconds, live or not,
         `restart_sender(why)` starts the connection to YouTube again. Something unexpected asking YouTube is said on the
         page, and asked again next time: the watching never stops while live."""
         if not wait(delay + YOUTUBE_FIRST):
@@ -174,9 +177,16 @@ class Broadcast:
                     next_ask = YOUTUBE_SOON  # (the new one is seen to go live)
             elif state in WAITING and not self.ended and self._starts_by_itself(read_settings):
                 waiting += 1
-                if got.get("stream_status") == "active" and waiting <= START_TRIES:
-                    said(self._go_live_now())
-                if waiting <= START_TRIES:
+                tried = waiting > START_TRIES
+                if got.get("stream_status") == "active":
+                    if tried and self.auto_start:
+                        outcome = self._replace_stuck(read_settings)
+                        if outcome["state"] == "done":
+                            waiting, tried = 0, False
+                    else:
+                        outcome = self._go_live_now()
+                    said(outcome)
+                if not tried:
                     next_ask = YOUTUBE_SOON
             else:
                 waiting = 0
@@ -213,16 +223,35 @@ class Broadcast:
 
     def _make_again(self, read_settings: Callable[[], dict]) -> dict:
         try:
-            chosen = read_settings()
-            made = youtube_live.start_broadcast(self.creds, self.stream_id, chosen["youtube"], chosen["title"], chosen["description"])
+            title = self._make_new(read_settings)
         except Exception as e:  # noqa: BLE001 - said on the page, and tried again
             return {"state": "failed", "message": f"YouTube ended the broadcast and wouldn't make a new one ({_problem(e)}); trying again in {YOUTUBE_EVERY // 60} minutes."}
+        return {"state": "done", "message": f"YouTube had ended the broadcast, so Farmhand made a new one: “{title}”."}
+
+    def _replace_stuck(self, read_settings: Callable[[], dict]) -> dict:
+        """The broadcast waits "ready" and YouTube won't start it: deleted (YouTube refuses that for one that is live, so
+        one that started after all is never lost), and a new one made in its place, which Farmhand can start."""
+        try:
+            youtube_live.delete_broadcast(self.creds, self.id)
+            title = self._make_new(read_settings)
+        except Exception as e:  # noqa: BLE001 - said on the page, and tried again
+            return {"state": "failed", "message": f"The broadcast on YouTube is stuck waiting to start and couldn't be replaced ({_problem(e)}); trying again in {YOUTUBE_EVERY // 60} minutes."}
+        return {"state": "done", "message": f"The broadcast on YouTube was stuck waiting to start, so Farmhand made a new one: “{title}”."}
+
+    def _make_new(self, read_settings: Callable[[], dict]) -> str:
+        """A new broadcast in this one's place while the video is going out, from the saved settings; its title. Made
+        without auto-start: that only starts a broadcast as the video arrives, which it already has, and YouTube refuses
+        to have one with it started. The watching starts it (unless the settings leave that to Studio)."""
+        chosen = read_settings()
+        made = youtube_live.start_broadcast(self.creds, self.stream_id, {**chosen["youtube"], "auto_start": False},
+                                            chosen["title"], chosen["description"])
         with self._lock:
             self._made, self._health = made, None
+            self.auto_start = False
             stopped = self.ended
         if stopped:  # (stopped meanwhile: the new one isn't needed)
             self.end()
-        return {"state": "done", "message": f"YouTube had ended the broadcast, so Farmhand made a new one: “{_title_of(chosen)}”."}
+        return _title_of(chosen)
 
     def end(self) -> None:
         """Stop: ended on YouTube in a thread of its own (stopping never waits on YouTube); it becomes the channel's saved

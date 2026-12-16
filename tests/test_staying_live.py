@@ -106,6 +106,89 @@ def test_a_broadcast_waiting_ready_while_youtube_gets_the_video_is_started(monke
     assert any("made a new one" in s["message"] for s in said) and "Farmhand started it" in said[-1]["message"]
 
 
+class _YouTube:
+    """YouTube as it is for broadcasts made while the video is already arriving: one made with auto-start never starts
+    and refuses to be started ("Invalid transition"); one made without it starts when asked."""
+
+    def __init__(self, monkeypatch, first="ready", delete_refused=False):
+        self.states, self.auto, self.deleted, self.delete_refused = {"b1": first}, {"b1": True}, [], delete_refused
+        monkeypatch.setattr(youtube_live, "health", lambda creds, stream_id, bid: {
+            "state": self.states[bid], "health": "good", "stream_status": "active", "issues": [], "viewers": None})
+        monkeypatch.setattr(youtube_live, "go_live", self.go_live)
+        monkeypatch.setattr(youtube_live, "start_broadcast", self.make)
+        monkeypatch.setattr(youtube_live, "delete_broadcast", self.delete)
+
+    def go_live(self, creds, bid):
+        if self.auto[bid]:
+            raise youtube_live.YouTubeError("YouTube said: Invalid transition")
+        self.states[bid] = "live"
+
+    def make(self, creds, stream_id, yt, title, description):
+        bid = f"b{len(self.states) + 1}"
+        self.states[bid], self.auto[bid] = "ready", yt.get("auto_start", True) is not False
+        return youtube_live._links(bid)
+
+    def delete(self, creds, bid):
+        if self.delete_refused:
+            raise youtube_live.YouTubeError("YouTube said: not now")
+        self.deleted.append(bid)
+        self.states[bid] = "gone"
+
+    def watch(self, rounds, auto_start=True):
+        """(what was said, the waits between asking, the Broadcast) after `rounds` times asking YouTube."""
+        said, waits = [], []
+        b = broadcast.Broadcast({}, "own", youtube_live._links("b1"))
+        b.watch(0, lambda seconds: waits.append(seconds) or len(waits) <= rounds,
+                lambda: {**CHOSEN, "youtube": {"auto_start": auto_start}}, said.append)
+        return said, waits[1:], b
+
+
+def test_a_broadcast_made_again_while_the_video_arrives_goes_live(monkeypatch):
+    """2026-12-16's outage: the new one was made with auto-start, which YouTube then refused to start."""
+    yt = _YouTube(monkeypatch, first="complete")
+    said, _, b = yt.watch(3)
+    assert b.id == "b2" and yt.auto["b2"] is False and b.status()["state"] == "live"
+    assert yt.deleted == [] and "Farmhand started it" in said[-1]["message"]
+
+
+def test_a_broadcast_youtube_wont_start_is_replaced(monkeypatch):
+    yt = _YouTube(monkeypatch)
+    said, _, b = yt.watch(broadcast.START_TRIES + 3)
+    assert yt.deleted == ["b1"] and b.id == "b2" and b.status()["state"] == "live"
+    assert any("stuck waiting to start, so Farmhand made a new one" in s["message"] for s in said)
+
+
+def test_a_stuck_broadcast_that_cant_be_replaced_is_tried_again(monkeypatch):
+    """YouTube won't delete it (it may have gone live after all): it's kept, said, and tried again every two minutes."""
+    yt = _YouTube(monkeypatch, delete_refused=True)
+    said, waits, b = yt.watch(broadcast.START_TRIES + 2)
+    assert b.id == "b1" and len(yt.states) == 1
+    assert "couldn't be replaced" in said[-1]["message"] and waits[-1] == broadcast.YOUTUBE_EVERY
+    yt.delete_refused = False
+    yt.watch(broadcast.START_TRIES + 3)
+    assert yt.deleted == ["b1"]
+
+
+def test_one_made_without_auto_start_is_asked_to_start_for_as_long_as_it_waits(monkeypatch):
+    yt = _YouTube(monkeypatch, first="complete")
+    asked = []
+
+    def refuse(creds, bid):
+        asked.append(bid)
+        raise youtube_live.YouTubeError("YouTube said: busy")
+
+    monkeypatch.setattr(youtube_live, "go_live", refuse)
+    _, waits, b = yt.watch(broadcast.START_TRIES + 4)
+    assert asked == ["b2"] * (broadcast.START_TRIES + 3) and yt.deleted == []  # (never replaced over and over)
+    assert waits[-1] == broadcast.YOUTUBE_EVERY
+
+
+def test_a_new_broadcast_left_to_studio_is_not_started(monkeypatch):
+    yt = _YouTube(monkeypatch, first="complete")
+    _, _, b = yt.watch(8, auto_start=False)
+    assert b.id == "b2" and yt.states["b2"] == "ready" and yt.deleted == []
+
+
 def test_a_broadcast_started_by_hand_in_studio_is_left_waiting(monkeypatch):
     _, _, started, _ = _watch(monkeypatch, [{"state": "ready", "stream_status": "active", "health": "good"}] * 2, auto_start=False)
     assert started == []
